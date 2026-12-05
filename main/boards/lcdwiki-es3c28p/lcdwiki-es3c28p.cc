@@ -12,6 +12,7 @@
 #include "chronchi/chronchi_alert.h"
 #include "chronchi/arunika_brand.h"
 #include "chronchi/arunika_alarms.h"
+#include "chronchi/arunika_stopwatch.h"
 #include "chronchi/arunika_timer.h"
 #include "chronchi/arunika_weather.h"
 #include "nova_display.h"
@@ -3137,6 +3138,164 @@ private:
             [](const PropertyList& properties) -> ReturnValue {
                 esp_restart();
                 return std::string("Restarting...");
+            });
+
+        // ---------- Stopwatch ----------
+        mcp_server.AddTool("self.stopwatch.start",
+            "Mulai atau lanjutkan stopwatch perangkat.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                ArunikaStopwatch::Get().Start();
+                return std::string("Stopwatch berjalan.");
+            });
+
+        mcp_server.AddTool("self.stopwatch.stop",
+            "Hentikan stopwatch dan tampilkan waktu akhir.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto& sw = ArunikaStopwatch::Get();
+                sw.Stop();
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Stopwatch berhenti di %d.%02d detik",
+                         sw.ElapsedMs() / 1000, (sw.ElapsedMs() % 1000) / 10);
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.stopwatch.lap",
+            "Catat putaran/lap pada stopwatch yang sedang berjalan.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                int lap_ms = ArunikaStopwatch::Get().AddLap();
+                if (lap_ms < 0) {
+                    return std::string("Stopwatch tidak berjalan atau daftar lap sudah penuh.");
+                }
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Lap %d: %d.%02d detik",
+                         ArunikaStopwatch::Get().LapCount(), lap_ms / 1000, (lap_ms % 1000) / 10);
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.stopwatch.get",
+            "Baca waktu stopwatch dan daftar putaran yang tercatat.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto& sw = ArunikaStopwatch::Get();
+                cJSON* root = cJSON_CreateObject();
+                cJSON_AddBoolToObject(root, "running", sw.IsRunning());
+                cJSON_AddNumberToObject(root, "elapsed_ms", sw.ElapsedMs());
+                cJSON_AddNumberToObject(root, "elapsed_seconds", sw.ElapsedMs() / 1000.0);
+                cJSON* laps = cJSON_CreateArray();
+                for (int i = 0; i < sw.LapCount(); i++) {
+                    cJSON_AddItemToArray(laps, cJSON_CreateNumber(sw.LapUs(i) / 1000));
+                }
+                cJSON_AddItemToObject(root, "laps_ms", laps);
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        // ---------- Suhu chip & Wi-Fi ----------
+        mcp_server.AddTool("self.system.get_chip_temperature",
+            "Baca suhu internal chip ESP32-S3 (bukan suhu ruangan). Berguna untuk memantau panas perangkat.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+                char buf[80];
+                snprintf(buf, sizeof(buf), "Suhu chip: %.1f°C", GetChipTemperature());
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.wifi.get_status",
+            "Tampilkan status Wi-Fi: SSID, alamat IP, kekuatan sinyal (RSSI), dan kanal.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                cJSON* root = cJSON_CreateObject();
+                bool connected = false;
+                std::string ssid;
+                std::string ip;
+                int rssi = 0;
+                int channel = 0;
+
+                esp_netif_ip_info_t ip_info;
+                esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+                if (sta && esp_netif_get_ip_info(sta, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+                    connected = true;
+                    char ipbuf[20];
+                    snprintf(ipbuf, sizeof(ipbuf), IPSTR, IP2STR(&ip_info.ip));
+                    ip = ipbuf;
+                }
+
+                wifi_ap_record_t ap = {};
+                if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+                    ssid = (const char*)ap.ssid;
+                    rssi = ap.rssi;
+                    channel = ap.primary;
+                }
+
+                cJSON_AddBoolToObject(root, "connected", connected);
+                cJSON_AddStringToObject(root, "ssid", ssid.c_str());
+                cJSON_AddStringToObject(root, "ip", ip.c_str());
+                cJSON_AddNumberToObject(root, "rssi", rssi);
+                cJSON_AddNumberToObject(root, "channel", channel);
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        // ---------- Notifikasi BLE ----------
+        mcp_server.AddTool("self.notification.list",
+            "Tampilkan notifikasi terakhir yang diterima perangkat dari ponsel lewat BLE.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+                cJSON* root = cJSON_CreateObject();
+                cJSON* list = cJSON_CreateArray();
+                int count = 0;
+#if CONFIG_BT_ENABLED
+                if (chronchi_ble_) {
+                    count = chronchi_ble_->getNotificationCount();
+                    for (int i = 0; i < count; i++) {
+                        ChronchiNotification n = chronchi_ble_->getNotificationAt(i);
+                        cJSON* item = cJSON_CreateObject();
+                        cJSON_AddStringToObject(item, "app", n.app.c_str());
+                        cJSON_AddStringToObject(item, "title", n.title.c_str());
+                        cJSON_AddStringToObject(item, "message", n.message.c_str());
+                        cJSON_AddStringToObject(item, "time", n.time.c_str());
+                        cJSON_AddItemToArray(list, item);
+                    }
+                }
+#endif
+                if (count == 0 && (!last_notif_.app.empty() || !last_notif_.title.empty())) {
+                    cJSON* item = cJSON_CreateObject();
+                    cJSON_AddStringToObject(item, "app", last_notif_.app.c_str());
+                    cJSON_AddStringToObject(item, "title", last_notif_.title.c_str());
+                    cJSON_AddStringToObject(item, "message", last_notif_.message.c_str());
+                    cJSON_AddStringToObject(item, "time", last_notif_.time.c_str());
+                    cJSON_AddItemToArray(list, item);
+                    count = 1;
+                }
+                cJSON_AddItemToObject(root, "notifications", list);
+                cJSON_AddNumberToObject(root, "count", count);
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        mcp_server.AddTool("self.notification.clear",
+            "Hapus semua notifikasi yang tersimpan di perangkat.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+#if CONFIG_BT_ENABLED
+                if (chronchi_ble_) {
+                    chronchi_ble_->clearNotifications();
+                }
+#endif
+                last_notif_ = {};
+                return std::string("Semua notifikasi dihapus.");
             });
     }
 

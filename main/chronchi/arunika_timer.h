@@ -60,10 +60,11 @@ public:
     // Sisa detik dihitung dari esp_timer, bukan dari variabel terpisah.
     int RemainingSeconds() const {
         if (!active_ || handle_ == nullptr) return 0;
-        int64_t expiry = esp_timer_get_expiry_time(handle_);
+        uint64_t expiry_us = 0;
+        if (esp_timer_get_expiry_time(handle_, &expiry_us) != ESP_OK) return 0;
         int64_t now = esp_timer_get_time();
-        if (expiry <= now) return 0;
-        return (int)((expiry - now) / 1000000LL);
+        if ((int64_t)expiry_us <= now) return 0;
+        return (int)(((int64_t)expiry_us - now) / 1000000LL);
     }
 
 private:
