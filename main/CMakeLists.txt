@@ -1051,6 +1051,7 @@ if(CONFIG_BOARD_TYPE_ESP32S3_CAM_ST7789 OR CONFIG_BOARD_TYPE_LCDWIKI_ES3C28P)
         "chronchi/display/chronchi_display_updates.cpp"
         "chronchi/chronchi_alert.cpp"
         "chronchi/arunika_weather.cpp"
+        "chronchi/arunika_audio.cpp"
     )
     if(CONFIG_BT_ENABLED)
         list(APPEND SOURCES

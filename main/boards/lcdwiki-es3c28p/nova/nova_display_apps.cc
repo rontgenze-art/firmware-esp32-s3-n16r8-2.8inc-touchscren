@@ -324,26 +324,26 @@ void NovaDisplay::BuildCalculator() {
 struct RadioStation {
     const char* name;
     const char* genre;
-    const char* video_id;
-    const char* query;
+    const char* stream_url;  // URL stream MP3 langsung
     lv_color_t color;
 };
 
+// Semua URL di bawah sudah diuji mengembalikan audio/mpeg (HTTP 200).
 static const RadioStation kRadioStations[] = {
-    {"Prambors Radio", "102.2 FM - Top 40 Hits", "a9uVJphGruM", "Prambors Top 40 Hits Terbaru",
+    {"Prambors FM", "Radio Hits Indonesia", "http://stream.tujuhcahaya.com/radio/8020/radio.mp3",
      lv_color_hex(0xF59E0B)},
-    {"Gen FM Jakarta", "98.7 FM - Suara Musik Indo", "mmkuC9IgfkE", "Gen FM Hits Musik Indonesia",
-     lv_color_hex(0xEC4899)},
-    {"Lofi Chill Beats", "Lo-Fi Work / Study Music", "CLeZyIID9Bo", "Lofi Hip Hop Chill Beats",
-     lv_color_hex(0x10B981)},
-    {"Hard Rock FM", "87.6 FM - Rock & Lifestyle", "O1I8QOWQ2RU", "Hard Rock Hits Terbaik",
+    {"I-Radio Jakarta", "89.6 FM - Musik Indo", "http://stream.radiojar.com/4ywdgup3bnzuv",
+     lv_color_hex(0x06B6D4)},
+    {"Hard Rock FM", "87.6 FM - Rock & Lifestyle", "http://n06.radiojar.com/7csmg90fuqruv",
      lv_color_hex(0xEF4444)},
-    {"Akustik Cafe", "Pop Akustik Santai Sore", "qIzOXW9-Zsw", "Akustik Cafe Indonesia Populer",
+    {"Suara Giri FM", "98.4 FM - Tembang & Berita", "http://streaming.girifm.com:8010/",
+     lv_color_hex(0x10B981)},
+    {"Radio Dangdut", "Dangdut Indonesia 192k", "http://202.147.199.99:8000/;stream/1",
      lv_color_hex(0x8B5CF6)},
-    {"Billboard Hot 100", "Top Global Billboard Hits", "AOYJ4Mx1jsQ", "Billboard Hot 100 Pop Hits",
+    {"Elshinta Jakarta", "Radio Berita 24 Jam", "https://stream-ssl.arenastreaming.com:8000/jakarta",
      lv_color_hex(0x3B82F6)},
-    {"I-Radio Jakarta", "89.6 FM - 100% Musik Indo", "PJ4jj_3S670",
-     "I-Radio Musik Pop Indo Terbaik", lv_color_hex(0x06B6D4)}};
+    {"Radio Sholawat", "Sholawat & Religi", "https://stream.zeno.fm/us5bsznu3rptv",
+     lv_color_hex(0xEC4899)}};
 
 static void OnRadioStationClick(lv_event_t* e) {
     if (lv_event_get_code(e) != LV_EVENT_CLICKED)
@@ -369,9 +369,8 @@ void NovaDisplay::OnRadioStationSelect(int idx) {
         radio_active_idx_ = idx;
         const auto& st = kRadioStations[idx];
         if (callbacks_.play_online) {
-            std::string vid = (st.video_id != nullptr) ? st.video_id : "";
-            std::string q = (st.query != nullptr) ? st.query : st.name;
-            callbacks_.play_online(vid, q, "LIVE");
+            std::string url = (st.stream_url != nullptr) ? st.stream_url : "";
+            callbacks_.play_online(url, st.name, "LIVE");
         }
     }
     if (callbacks_.trigger_click)

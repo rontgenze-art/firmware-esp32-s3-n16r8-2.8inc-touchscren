@@ -652,7 +652,7 @@ void ChronchiBle::_handleRxChunk(const uint8_t* data, uint16_t len) {
     }
 
     // Protocol 2: Chronos NUS Binary Protocol Header
-    if ((data[0] == 0xAB || data[0] == 0xEA) && len >= 4) {
+    if ((data[0] == 0xAB || data[0] == 0xEA) && len >= 4 && (data[3] == 0xFE || data[3] == 0xFF)) {
         _chronos_expected_len = ((static_cast<uint16_t>(data[1]) << 8) | data[2]) + 3;
         if (_chronos_expected_len > sizeof(_chronos_incoming_buf)) {
             _chronos_expected_len = sizeof(_chronos_incoming_buf);
@@ -967,6 +967,10 @@ void ChronchiBle::_processChronosPacket(const uint8_t* data, uint16_t len) {
             }
 
             case 0x72: { // Notification or Phone Call Alert
+                if (len < 8) {
+                    ESP_LOGW(TAG, "Chronos 0x72 packet terlalu pendek (%d byte)", len);
+                    break;
+                }
                 int icon = data[6];
                 int state = data[7];
                 std::string msg(reinterpret_cast<const char*>(&data[8]), len > 8 ? len - 8 : 0);
@@ -1823,6 +1827,29 @@ void ChronchiBle::_onGattsEvent(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_
         }
 
         case ESP_GATTS_WRITE_EVT: {
+            if (param->write.is_prep) {
+                // ATT Prepare Write: aplikasi Chronos mengirim paket panjang.
+                if (param->write.offset == 0) {
+                    _prep_write_buf.clear();
+                }
+                if (param->write.offset + param->write.len <= 2048) {
+                    if (_prep_write_buf.size() < param->write.offset + param->write.len) {
+                        _prep_write_buf.resize(param->write.offset + param->write.len);
+                    }
+                    memcpy(_prep_write_buf.data() + param->write.offset, param->write.value,
+                           param->write.len);
+                }
+                esp_gatt_rsp_t rsp = {};
+                rsp.attr_value.handle = param->write.handle;
+                rsp.attr_value.offset = param->write.offset;
+                rsp.attr_value.len = param->write.len > sizeof(rsp.attr_value.value)
+                                         ? sizeof(rsp.attr_value.value)
+                                         : param->write.len;
+                memcpy(rsp.attr_value.value, param->write.value, rsp.attr_value.len);
+                esp_ble_gatts_send_response(gatts_if, param->write.conn_id, param->write.trans_id,
+                                            ESP_GATT_OK, &rsp);
+                break;
+            }
             if (!param->write.is_prep) {
                 // Subscription on Chronos TX CCCD
                 if (param->write.handle == _chronos_tx_cccd_handle && param->write.len == 2) {
@@ -1897,6 +1924,21 @@ void ChronchiBle::_onGattsEvent(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_
                     }
                 }
             }
+            break;
+        }
+
+        case ESP_GATTS_EXEC_WRITE_EVT: {
+            if (param->exec_write.exec_write_flag == ESP_GATT_PREP_WRITE_EXEC &&
+                !_prep_write_buf.empty() && _rx_queue) {
+                ESP_LOGI(TAG, "Prepared write selesai: %d byte", (int)_prep_write_buf.size());
+                QueueItem item;
+                item.len = _prep_write_buf.size() > sizeof(item.data)
+                               ? sizeof(item.data)
+                               : (uint16_t)_prep_write_buf.size();
+                memcpy(item.data, _prep_write_buf.data(), item.len);
+                xQueueSend(_rx_queue, &item, 0);
+            }
+            _prep_write_buf.clear();
             break;
         }
 

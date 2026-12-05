@@ -12,6 +12,7 @@
 #include "chronchi/chronchi_alert.h"
 #include "chronchi/arunika_brand.h"
 #include "chronchi/arunika_alarms.h"
+#include "chronchi/arunika_audio.h"
 #include "chronchi/arunika_stopwatch.h"
 #include "chronchi/arunika_timer.h"
 #include "chronchi/arunika_weather.h"
@@ -781,38 +782,20 @@ private:
     QueueHandle_t sound_fx_queue_ = nullptr;
     temperature_sensor_handle_t temp_sensor_ = nullptr;
 
-    TaskHandle_t wav_task_handle_ = nullptr;
-    std::atomic<bool> wav_playing_{false};
-    std::atomic<bool> wav_stop_requested_{false};
     std::atomic<bool> wav_repeat_mode_{false};
-    std::string current_wav_path_ = "";
 
     virtual void StopWav() override {
-        if (wav_playing_) {
-            wav_stop_requested_ = true;
-            int wait = 0;
-            while (wav_playing_ && wait < 20) {
-                vTaskDelay(pdMS_TO_TICKS(20));
-                wait++;
-            }
-        }
+        ArunikaAudio::Get().Stop();
     }
 
     virtual bool PlayWav(const std::string& path) override {
         StopWav();
-        current_wav_path_ = path;
-        wav_stop_requested_ = false;
-
-        xTaskCreatePinnedToCore([](void* arg) {
-            auto* self = static_cast<LCDWikiES3C28P_Board*>(arg);
-            self->WavPlayerTask();
-            vTaskDelete(NULL);
-        }, "wav_player", 4096, this, 4, &wav_task_handle_, 1);
-        return true;
+        ESP_LOGI(TAG, "PlayWav -> ArunikaAudio: %s", path.c_str());
+        return ArunikaAudio::Get().PlayFile(path, wav_repeat_mode_.load());
     }
 
     virtual bool IsWavPlaying() override {
-        return wav_playing_.load();
+        return ArunikaAudio::Get().IsPlaying();
     }
 
     virtual void SetWavRepeat(bool repeat) override {
@@ -825,73 +808,6 @@ private:
 
     virtual bool IsSdCardMounted() override {
         return sd_card_manager_.GetStatus().mounted;
-    }
-
-    void WavPlayerTask() {
-        FILE* f = fopen(current_wav_path_.c_str(), "rb");
-        if (!f) {
-            ESP_LOGW(TAG, "Gagal membuka berkas WAV: %s", current_wav_path_.c_str());
-            return;
-        }
-
-        uint8_t header[44];
-        if (fread(header, 1, 44, f) != 44) {
-            fclose(f);
-            return;
-        }
-
-        if (memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "WAVE", 4) != 0) {
-            ESP_LOGW(TAG, "Bukan format RIFF/WAVE: %s", current_wav_path_.c_str());
-            fclose(f);
-            return;
-        }
-
-        uint16_t num_channels = *reinterpret_cast<uint16_t*>(&header[22]);
-        uint32_t sample_rate = *reinterpret_cast<uint32_t*>(&header[24]);
-        uint16_t bits_per_sample = *reinterpret_cast<uint16_t*>(&header[34]);
-
-        ESP_LOGI(TAG, "Memutar audio WAV: %s (ch=%u, rate=%lu, bits=%u)",
-                 current_wav_path_.c_str(), num_channels, (unsigned long)sample_rate, bits_per_sample);
-
-        auto* codec = GetAudioCodec();
-        if (!codec) {
-            fclose(f);
-            return;
-        }
-
-        codec->EnableOutput(true);
-        wav_playing_ = true;
-
-        auto display = GetDisplay();
-        if (display) {
-            display->StartMusicVisualizer();
-        }
-
-        constexpr size_t kChunkSamples = 512;
-        std::vector<int16_t> pcm_buf(kChunkSamples);
-
-        while (!wav_stop_requested_) {
-            size_t read_samples = fread(pcm_buf.data(), sizeof(int16_t), kChunkSamples, f);
-            if (read_samples == 0) {
-                if (wav_repeat_mode_.load()) {
-                    ESP_LOGI(TAG, "WAV selesai, mengulang kembali dari awal (Repeat Mode)");
-                    fseek(f, 44, SEEK_SET);
-                    continue;
-                }
-                break;
-            }
-            if (read_samples < kChunkSamples) {
-                pcm_buf.resize(read_samples);
-            }
-            codec->OutputData(pcm_buf);
-        }
-
-        fclose(f);
-        wav_playing_ = false;
-        if (display) {
-            display->StopMusicVisualizer();
-        }
-        ESP_LOGI(TAG, "Audio playback selesai: %s", current_wav_path_.c_str());
     }
 
     std::string ReadTextFile(const std::string& path) {
@@ -1543,7 +1459,7 @@ private:
 #endif
                     vTaskDelay(pdMS_TO_TICKS(20));
                 }
-            }, "ble_loop", 4096, this, 3, &ble_task_handle_, 0);
+            }, "ble_loop", 8192, this, 3, &ble_task_handle_, 0);
         }
 
         chronchi_ble_->setConnectionCallback([this](bool connected) {
@@ -1744,12 +1660,32 @@ private:
 #endif
     }
 
+    void InitArunikaAudio() {
+        static bool done = false;
+        if (done) return;
+        done = true;
+        ArunikaAudio::Get().SetStateCallback([this](bool playing, const std::string& label) {
+            ESP_LOGI(TAG, "ArunikaAudio %s: %s", playing ? "mulai" : "selesai", label.c_str());
+            // UI Nova/Chronchi punya tampilan musiknya sendiri; jangan panggil
+            // visualizer LVGL XiaoZhi agar layar jam tidak tertimpa.
+            if (nova_mode_ || chronchi_mode_) return;
+            auto* display = GetDisplay();
+            if (display == nullptr) return;
+            if (playing) {
+                display->StartMusicVisualizer();
+            } else {
+                display->StopMusicVisualizer();
+            }
+        });
+    }
+
     void StartNovaOS() {
         ESP_LOGI(TAG, "Starting NOVA MINI OS on LCDWiki ES3C28P (240x320)...");
         nova_mode_ = true;
         chronchi_mode_ = false;
         vTaskDelay(pdMS_TO_TICKS(100));
 
+        InitArunikaAudio();
         StartNetwork();
         InitializeBle();
         YouTubeAudioPoller::GetInstance().Start();
@@ -1929,7 +1865,7 @@ private:
             StopWav();
         };
         cb.is_audio_playing = [this]() {
-            return wav_playing_.load();
+            return IsWavPlaying();
         };
         cb.set_repeat = [this](bool repeat) {
             SetWavRepeat(repeat);
@@ -1946,21 +1882,35 @@ private:
         cb.is_fetching_online_playlist = []() -> bool {
             return false;
         };
-        cb.play_online = [](const std::string& vid, const std::string& title, const std::string& duration) {
+        cb.play_online = [](const std::string& source, const std::string& title, const std::string& duration) {
+            // Stasiun radio memakai URL stream langsung (http/https).
+            if (source.rfind("http://", 0) == 0 || source.rfind("https://", 0) == 0) {
+                ArunikaAudio::Get().PlayUrl(source, title);
+                return;
+            }
             YouTubeAudioPoller::GetInstance().Start();
-            if (!vid.empty()) {
-                YouTubeAudioPoller::GetInstance().PlaySong(vid, title, duration);
+            if (!source.empty()) {
+                YouTubeAudioPoller::GetInstance().PlaySong(source, title, duration);
             } else {
                 YouTubeAudioPoller::GetInstance().PlayQuery(title);
             }
         };
         cb.stop_online = []() {
+            if (ArunikaAudio::Get().IsStream()) {
+                ArunikaAudio::Get().Stop();
+            }
             YouTubeAudioPoller::GetInstance().Abort();
         };
         cb.is_online_playing = []() {
+            if (ArunikaAudio::Get().IsStream() && ArunikaAudio::Get().IsPlaying()) {
+                return true;
+            }
             return YouTubeAudioPoller::GetInstance().IsPlaying();
         };
         cb.get_online_bitrate = []() -> std::string {
+            if (ArunikaAudio::Get().IsStream() && ArunikaAudio::Get().IsPlaying()) {
+                return "LIVE";
+            }
             return YouTubeAudioPoller::GetInstance().GetCurrentBitrate();
         };
         cb.download_online = [](const std::string& q, const std::string& t) -> bool {
@@ -2014,11 +1964,7 @@ private:
     }
 
     void NovaOSLoop() {
-#if CONFIG_BT_ENABLED
-        if (chronchi_ble_) {
-            chronchi_ble_->loop();
-        }
-#endif
+        // Catatan: chronchi_ble_->loop() sudah dijalankan oleh task "ble_loop" khusus.
         static uint32_t last_ui_update = 0;
         static uint32_t last_bat_sync = 0;
         uint32_t now = esp_timer_get_time() / 1000;
@@ -2054,6 +2000,7 @@ private:
         nova_mode_ = false;
         vTaskDelay(pdMS_TO_TICKS(100));
 
+        InitArunikaAudio();
         StartNetwork();
         InitializeBle();
 
@@ -2136,11 +2083,7 @@ private:
     }
 
     void ChronchiWatchLoop() {
-#if CONFIG_BT_ENABLED
-        if (chronchi_ble_) {
-            chronchi_ble_->loop();
-        }
-#endif
+        // Catatan: chronchi_ble_->loop() sudah dijalankan oleh task "ble_loop" khusus.
 
         static uint32_t last_time_update = 0;
         static uint32_t last_battery_update = 0;

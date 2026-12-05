@@ -317,6 +317,8 @@ private:
         }
     };
     ReassemblyState _espbridge_reassembly;
+    // Buffer untuk ATT Prepared Write (paket panjang dari aplikasi Chronos).
+    std::vector<uint8_t> _prep_write_buf;
 
     // Callbacks
     ChronchiConnectionCallback _connCb;
