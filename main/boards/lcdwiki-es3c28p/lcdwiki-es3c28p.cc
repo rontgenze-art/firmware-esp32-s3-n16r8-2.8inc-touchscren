@@ -2155,28 +2155,30 @@ private:
                 chronchi_display_->updateTime(tm_info->tm_hour, tm_info->tm_min, tm_info->tm_sec);
             }
 
+            // Cek alarm setiap pergantian menit. Memakai menit-dalam-hari, bukan
+            // tm_sec == 0, supaya alarm tidak terlewat saat loop sedang sibuk.
+            int minute_of_day = tm_info->tm_hour * 60 + tm_info->tm_min;
+            if (minute_of_day != last_alarm_min) {
+                last_alarm_min = minute_of_day;
+
 #if CONFIG_BT_ENABLED
-            // Check alarms set from Chronos companion app
-            if (chronchi_ble_ && tm_info->tm_sec == 0 && tm_info->tm_min != last_alarm_min) {
-                last_alarm_min = tm_info->tm_min;
-                for (uint8_t i = 0; i < 8; i++) {
-                    ChronchiAlarm alarm = chronchi_ble_->getAlarm(i);
-                    if (alarm.enabled && alarm.hour == tm_info->tm_hour && alarm.minute == tm_info->tm_min) {
-                        ESP_LOGI(TAG, "ALARM #%d BERBUNYI: %02d:%02d", i, alarm.hour, alarm.minute);
-                        if (chronchi_display_) {
-                            chronchi_display_->showAlarmAlert(alarm.hour, alarm.minute);
+                // Alarm dari aplikasi pendamping (Chronos) lewat BLE.
+                if (chronchi_ble_) {
+                    for (uint8_t i = 0; i < 8; i++) {
+                        ChronchiAlarm alarm = chronchi_ble_->getAlarm(i);
+                        if (alarm.enabled && alarm.hour == tm_info->tm_hour && alarm.minute == tm_info->tm_min) {
+                            ESP_LOGI(TAG, "ALARM #%d BERBUNYI: %02d:%02d", i, alarm.hour, alarm.minute);
+                            if (chronchi_display_) {
+                                chronchi_display_->showAlarmAlert(alarm.hour, alarm.minute);
+                            }
+                            ChronchiAlert::GetInstance().StartFindDeviceAlarm();
+                            break;
                         }
-                        ChronchiAlert::GetInstance().StartFindDeviceAlarm();
-                        break;
                     }
                 }
-            }
 #endif
 
-            // Alarm lokal (tanpa ponsel) — dicek setiap pergantian menit.
-            static int last_local_alarm_min = -1;
-            if (tm_info->tm_sec == 0 && tm_info->tm_min != last_local_alarm_min) {
-                last_local_alarm_min = tm_info->tm_min;
+                // Alarm lokal (tanpa ponsel).
                 for (int i = 0; i < ArunikaAlarmStore::kMaxAlarms; i++) {
                     ArunikaAlarm local = ArunikaAlarmStore::Get(i);
                     if (!ArunikaAlarmStore::IsDue(local, tm_info->tm_hour, tm_info->tm_min, tm_info->tm_wday)) {

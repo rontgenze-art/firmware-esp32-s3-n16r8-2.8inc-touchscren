@@ -178,7 +178,9 @@ void ChronchiAlert::AlarmTask(void* arg) {
     ESP_LOGI(TAG, "Memulai alarm bel Find My Device nyaring maksimal via speaker...");
 
     auto codec = Board::GetInstance().GetAudioCodec();
+    int prev_volume = -1;
     if (codec) {
+        prev_volume = codec->output_volume();
         codec->SetOutputVolume(100); // 100% volume maksimal
         codec->EnableOutput(true);
     }
@@ -257,6 +259,10 @@ void ChronchiAlert::AlarmTask(void* arg) {
     self->SetVibration(false);
     self->is_alarm_active_.store(false);
     self->alarm_task_handle_ = nullptr;
+    // Kembalikan volume pengguna setelah alarm selesai.
+    if (codec && prev_volume >= 0) {
+        codec->SetOutputVolume(prev_volume);
+    }
     ESP_LOGI(TAG, "Alarm Find Device selesai.");
     vTaskDelete(nullptr);
 }
