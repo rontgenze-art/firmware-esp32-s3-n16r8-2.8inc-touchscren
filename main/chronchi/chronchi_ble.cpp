@@ -986,8 +986,11 @@ void ChronchiBle::_processChronosPacket(const uint8_t* data, uint16_t len) {
                     if (_ringerCb) _ringerCb(msg, false);
                 } else if (state == 0x03) {
                     ESP_LOGI(TAG, "Chronos notification dismissed on phone");
+                } else if (state != 0x02) {
+                    // Samakan dengan firmware Chronos resmi: hanya state 0x02
+                    // yang merupakan notifikasi baru, agar tidak dobel.
+                    ESP_LOGI(TAG, "Chronos 0x72 state 0x%02X diabaikan", state);
                 } else {
-                    // All other states (0x01 = ACTION_NEW, 0x02 = ACTION_UPDATE, 0x00, etc.) are NOTIFICATIONS!
                     ChronchiNotification notif;
                     notif.icon = icon;
                     notif.app = _appName(icon);
