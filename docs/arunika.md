@@ -179,6 +179,19 @@ Jika esptool menolak header image (`invalid header`), perbarui dulu:
 pip install -U esptool
 ```
 
+## Fase 4 (sudah dikerjakan)
+
+1. **Stopwatch** — `main/chronchi/arunika_stopwatch.h`, 8 lap, tanpa timer hardware.
+2. **Diagnosa perangkat**: `self.system.get_chip_temperature`, `self.wifi.get_status`.
+3. **Notifikasi BLE dari layar**: `self.notification.list`, `self.notification.clear`.
+
+Contoh ucapan:
+
+- "Mulai stopwatch." / "Catat lap." / "Berapa waktunya?"
+- "Suhu chip sekarang berapa?"
+- "Wi-Fi terhubung ke apa? Sinyalnya berapa?"
+- "Ada notifikasi apa saja?"
+
 ## Fase berikutnya (belum dikerjakan)
 
 - Alarm berbunyi juga di mode asisten (butuh integrasi audio service).
