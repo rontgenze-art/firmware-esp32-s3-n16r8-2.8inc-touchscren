@@ -11,6 +11,8 @@
 #include "chronchi/chronchi_display.h"
 #include "chronchi/chronchi_alert.h"
 #include "chronchi/arunika_brand.h"
+#include "chronchi/arunika_alarms.h"
+#include "chronchi/arunika_weather.h"
 #include "nova_display.h"
 #include <esp_lvgl_port.h>
 #if CONFIG_BT_ENABLED
@@ -754,6 +756,8 @@ private:
 
 #if CONFIG_BT_ENABLED
     ChronchiBle* chronchi_ble_ = nullptr;
+    ArunikaWeather* arunika_weather_ = nullptr;
+    uint32_t last_ble_weather_ms_ = 0;
     TaskHandle_t ble_task_handle_ = nullptr;
     bool ble_connected_flag_ = false;
     bool ble_notif_flag_ = false;
@@ -1506,6 +1510,18 @@ private:
         return ble_connected_flag_;
     }
 
+    void ApplyWeather(const ChronchiWeather& weather) {
+        last_weather_ = weather;
+        ble_weather_flag_ = true;
+        if (nova_display_) {
+            nova_display_->UpdateWeatherFull(weather.temperatureC, weather.condition, weather.humidity, weather.location, weather.highC, weather.lowC);
+        }
+        if (chronchi_display_) {
+            chronchi_display_->showWeather(weather);
+            chronchi_display_->updateHomeWeather(weather);
+        }
+    }
+
     void InitializeBle() {
 #if CONFIG_BT_ENABLED
         if (chronchi_ble_ != nullptr) return;
@@ -1598,17 +1614,10 @@ private:
         });
 
         chronchi_ble_->setWeatherCallback([this](const ChronchiWeather& weather) {
-            ESP_LOGI(TAG, "Weather: %.0f°C %s (loc=%s, H=%d, L=%d)", weather.temperatureC, weather.condition.c_str(),
+            ESP_LOGI(TAG, "Weather BLE: %.0f°C %s (loc=%s, H=%d, L=%d)", weather.temperatureC, weather.condition.c_str(),
                      weather.location.c_str(), weather.highC, weather.lowC);
-            last_weather_ = weather;
-            ble_weather_flag_ = true;
-            if (nova_display_) {
-                nova_display_->UpdateWeatherFull(weather.temperatureC, weather.condition, weather.humidity, weather.location, weather.highC, weather.lowC);
-            }
-            if (chronchi_display_) {
-                chronchi_display_->showWeather(weather);
-                chronchi_display_->updateHomeWeather(weather);
-            }
+            last_ble_weather_ms_ = (uint32_t)(esp_timer_get_time() / 1000);
+            ApplyWeather(weather);
         });
 
         chronchi_ble_->setPhoneStatusCallback([this](const ChronchiPhoneStatus& status) {
@@ -2045,6 +2054,21 @@ private:
         StartNetwork();
         InitializeBle();
 
+        // Cuaca langsung dari Wi-Fi sebagai cadangan data BLE.
+        if (arunika_weather_ == nullptr) {
+            arunika_weather_ = new ArunikaWeather();
+            arunika_weather_->SetCallback([this](const ChronchiWeather& weather) {
+                // Data BLE lebih baru dari 10 menit selalu menang.
+                uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+                if (last_ble_weather_ms_ != 0 && (now_ms - last_ble_weather_ms_) < 10 * 60 * 1000) {
+                    return;
+                }
+                ESP_LOGI(TAG, "Cuaca dari Wi-Fi: %.1f°C %s", weather.temperatureC, weather.condition.c_str());
+                ApplyWeather(weather);
+            });
+            arunika_weather_->Start();
+        }
+
         ChronchiAlert::GetInstance().Initialize(GPIO_NUM_NC, GPIO_NUM_NC);
 
         lvgl_port_lock(0);
@@ -2145,6 +2169,28 @@ private:
                 }
             }
 #endif
+
+            // Alarm lokal (tanpa ponsel) — dicek setiap pergantian menit.
+            static int last_local_alarm_min = -1;
+            if (tm_info->tm_sec == 0 && tm_info->tm_min != last_local_alarm_min) {
+                last_local_alarm_min = tm_info->tm_min;
+                for (int i = 0; i < ArunikaAlarmStore::kMaxAlarms; i++) {
+                    ArunikaAlarm local = ArunikaAlarmStore::Get(i);
+                    if (!ArunikaAlarmStore::IsDue(local, tm_info->tm_hour, tm_info->tm_min, tm_info->tm_wday)) {
+                        continue;
+                    }
+                    ESP_LOGI(TAG, "ALARM LOKAL #%d BERBUNYI: %02d:%02d (repeat=0x%02X)", i, local.hour, local.minute, local.repeat);
+                    if (chronchi_display_) {
+                        chronchi_display_->showAlarmAlert(local.hour, local.minute);
+                    }
+                    ChronchiAlert::GetInstance().StartFindDeviceAlarm();
+                    if (local.repeat == 0) {
+                        // Alarm sekali saja: matikan setelah berbunyi.
+                        ArunikaAlarmStore::Set(i, local.hour, local.minute, local.repeat, false);
+                    }
+                    break;
+                }
+            }
         }
 
         if (now - last_battery_update >= 5000) {
@@ -2739,6 +2785,214 @@ private:
             "cara menaikkan volume lewat layar, cara memutar lagu remix YouTube, cara rotasi layar 180 derajat, cara beralih ke mode jam Chronchi, "
             "atau fungsi tombol BOOT fisik.",
             PropertyList(), guide_handler);
+
+        // ---------- Alarm lokal (NVS, tetap berbunyi tanpa ponsel) ----------
+        mcp_server.AddTool("self.alarm.set",
+            "Buat atau ubah alarm lokal perangkat ini. Alarm disimpan di memori perangkat sehingga tetap berbunyi walau ponsel pendamping tidak terhubung.\n"
+            "Args: hour (0-23), minute (0-59), repeat (mask hari: 1=Senin, 2=Selasa, 4=Rabu, 8=Kamis, 16=Jumat, 32=Sabtu, 64=Minggu, 127=setiap hari, 0=sekali saja), "
+            "index (slot 0-7, -1 = pilih otomatis), enabled (default true).",
+            PropertyList({
+                Property("hour", kPropertyTypeInteger, 0, 23),
+                Property("minute", kPropertyTypeInteger, 0, 59),
+                Property("repeat", kPropertyTypeInteger, 0, 0, 127),
+                Property("index", kPropertyTypeInteger, -1),
+                Property("enabled", kPropertyTypeBoolean, true)
+            }),
+            [](const PropertyList& properties) -> ReturnValue {
+                int hour = properties["hour"].value<int>();
+                int minute = properties["minute"].value<int>();
+                int repeat = properties["repeat"].value<int>();
+                int index = properties["index"].value<int>();
+                bool enabled = properties["enabled"].value<bool>();
+
+                if (index < 0) {
+                    index = ArunikaAlarmStore::FirstFreeSlot();
+                    if (index < 0) {
+                        return std::string("Semua 8 slot alarm sudah terpakai. Hapus salah satu dulu.");
+                    }
+                }
+                if (index >= ArunikaAlarmStore::kMaxAlarms) {
+                    return std::string("Index alarm harus 0-7.");
+                }
+
+                ArunikaAlarmStore::Set(index, (uint8_t)hour, (uint8_t)minute, (uint8_t)repeat, enabled);
+                char buf[128];
+                snprintf(buf, sizeof(buf), "Alarm slot %d disimpan: %02d:%02d (repeat=0x%02X, %s)",
+                         index, hour, minute, repeat, enabled ? "aktif" : "nonaktif");
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.alarm.list",
+            "Tampilkan semua alarm lokal yang tersimpan di perangkat.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                cJSON* root = cJSON_CreateObject();
+                cJSON* alarms = cJSON_CreateArray();
+                for (int i = 0; i < ArunikaAlarmStore::kMaxAlarms; i++) {
+                    ArunikaAlarm alarm = ArunikaAlarmStore::Get(i);
+                    if (!alarm.enabled) continue;
+                    cJSON* item = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(item, "index", i);
+                    cJSON_AddStringToObject(item, "time",
+                                             (std::string(alarm.hour < 10 ? "0" : "") + std::to_string(alarm.hour) + ":" +
+                                              (alarm.minute < 10 ? "0" : "") + std::to_string(alarm.minute)).c_str());
+                    cJSON_AddNumberToObject(item, "repeat", alarm.repeat);
+                    cJSON_AddItemToArray(alarms, item);
+                }
+                cJSON_AddItemToObject(root, "alarms", alarms);
+                cJSON_AddNumberToObject(root, "total", ArunikaAlarmStore::EnabledCount());
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        mcp_server.AddTool("self.alarm.delete",
+            "Hapus alarm lokal pada slot tertentu (0-7), atau semua alarm jika index=-1.",
+            PropertyList({Property("index", kPropertyTypeInteger, -1)}),
+            [](const PropertyList& properties) -> ReturnValue {
+                int index = properties["index"].value<int>();
+                if (index < 0) {
+                    for (int i = 0; i < ArunikaAlarmStore::kMaxAlarms; i++) {
+                        ArunikaAlarmStore::Clear(i);
+                    }
+                    return std::string("Semua alarm lokal dihapus.");
+                }
+                if (index >= ArunikaAlarmStore::kMaxAlarms) {
+                    return std::string("Index alarm harus 0-7.");
+                }
+                ArunikaAlarmStore::Clear(index);
+                return std::string("Alarm slot ") + std::to_string(index) + " dihapus.";
+            });
+
+        // ---------- Cuaca Wi-Fi ----------
+        mcp_server.AddTool("self.weather.refresh",
+            "Ambil cuaca terkini langsung dari internet (Open-Meteo) tanpa aplikasi pendamping, lalu perbarui layar cuaca. "
+            "Gunakan saat pengguna bertanya cuaca sekarang atau meminta memperbarui cuaca.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+                ChronchiWeather weather;
+                if (!ArunikaWeather::FetchNow(weather)) {
+                    return std::string("Gagal mengambil cuaca. Periksa koneksi Wi-Fi perangkat.");
+                }
+                Settings s("weather", true);
+                s.SetInt("temp", (int)lroundf(weather.temperatureC));
+                s.SetString("condition", weather.condition);
+                s.SetInt("humidity", weather.humidity);
+                s.SetString("city", weather.location);
+
+                auto display = GetDisplay();
+                if (display) {
+                    display->UpdateStatusBar(true);
+                }
+                char buf[160];
+                snprintf(buf, sizeof(buf), "Cuaca %s: %.1f°C, %s, kelembapan %d%% (H:%d° L:%d°)",
+                         weather.location.c_str(), weather.temperatureC, weather.condition.c_str(),
+                         weather.humidity, weather.highC, weather.lowC);
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.weather.set_city",
+            "Atur kota/koordinat yang dipakai untuk cuaca Wi-Fi. Parameter lat_e6 dan lon_e6 adalah koordinat dikali 1.000.000 "
+            "(contoh Jakarta: lat_e6=-6208800, lon_e6=106845600). Kosongkan koordinat untuk mempertahankan nilai lama.",
+            PropertyList({
+                Property("city", kPropertyTypeString),
+                Property("lat_e6", kPropertyTypeInteger, 0),
+                Property("lon_e6", kPropertyTypeInteger, 0)
+            }),
+            [](const PropertyList& properties) -> ReturnValue {
+                std::string city = properties["city"].value<std::string>();
+                int lat = properties["lat_e6"].value<int>();
+                int lon = properties["lon_e6"].value<int>();
+                if (city.empty()) {
+                    return std::string("Nama kota tidak boleh kosong.");
+                }
+                ArunikaWeather::SetLocation(city, lat, lon);
+                char buf[160];
+                snprintf(buf, sizeof(buf), "Lokasi cuaca diatur ke %s (lat %.4f, lon %.4f)",
+                         city.c_str(), (double)ArunikaWeather::LatitudeE6() / 1000000.0,
+                         (double)ArunikaWeather::LongitudeE6() / 1000000.0);
+                return std::string(buf);
+            });
+
+        // ---------- Kontrol relay/GPIO eksternal ----------
+        auto valid_relay_pin = [](int pin) { return pin == 2 || pin == 3 || pin == 14 || pin == 21; };
+
+        mcp_server.AddTool("self.relay.set",
+            "Nyalakan atau matikan relay/lampu eksternal pada pin ekspansi perangkat.\n"
+            "Args: state (true = nyala, false = mati), pin (2, 3, 14, atau 21; 0 = pakai pin terakhir yang disimpan).",
+            PropertyList({
+                Property("state", kPropertyTypeBoolean),
+                Property("pin", kPropertyTypeInteger, 0)
+            }),
+            [valid_relay_pin](const PropertyList& properties) -> ReturnValue {
+                bool on = properties["state"].value<bool>();
+                int pin = properties["pin"].value<int>();
+                Settings s("relay", true);
+                if (pin == 0) {
+                    pin = s.GetInt("pin", 21);
+                }
+                if (!valid_relay_pin(pin)) {
+                    return std::string("Pin tidak didukung: ") + std::to_string(pin) + ". Gunakan 2, 3, 14, atau 21.";
+                }
+                gpio_config_t cfg = {};
+                cfg.pin_bit_mask = 1ULL << pin;
+                cfg.mode = GPIO_MODE_OUTPUT;
+                cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+                cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
+                cfg.intr_type = GPIO_INTR_DISABLE;
+                gpio_config(&cfg);
+                gpio_set_level((gpio_num_t)pin, on ? 1 : 0);
+                s.SetInt("pin", pin);
+                s.SetInt("state", on ? 1 : 0);
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Relay GPIO %d %s", pin, on ? "dinyalakan" : "dimatikan");
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.relay.get",
+            "Baca status relay/lampu eksternal yang terakhir diatur.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                Settings s("relay", false);
+                cJSON* root = cJSON_CreateObject();
+                cJSON_AddNumberToObject(root, "pin", s.GetInt("pin", 21));
+                cJSON_AddBoolToObject(root, "state", s.GetInt("state", 0) != 0);
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        mcp_server.AddTool("self.relay.toggle",
+            "Balik status relay/lampu eksternal (nyala menjadi mati, dan sebaliknya).",
+            PropertyList({Property("pin", kPropertyTypeInteger, 0)}),
+            [valid_relay_pin](const PropertyList& properties) -> ReturnValue {
+                int pin = properties["pin"].value<int>();
+                Settings s("relay", true);
+                if (pin == 0) {
+                    pin = s.GetInt("pin", 21);
+                }
+                if (!valid_relay_pin(pin)) {
+                    return std::string("Pin tidak didukung: ") + std::to_string(pin) + ". Gunakan 2, 3, 14, atau 21.";
+                }
+                bool on = s.GetInt("state", 0) == 0;
+                gpio_config_t cfg = {};
+                cfg.pin_bit_mask = 1ULL << pin;
+                cfg.mode = GPIO_MODE_OUTPUT;
+                cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+                cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
+                cfg.intr_type = GPIO_INTR_DISABLE;
+                gpio_config(&cfg);
+                gpio_set_level((gpio_num_t)pin, on ? 1 : 0);
+                s.SetInt("pin", pin);
+                s.SetInt("state", on ? 1 : 0);
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Relay GPIO %d %s", pin, on ? "dinyalakan" : "dimatikan");
+                return std::string(buf);
+            });
     }
 
 public:

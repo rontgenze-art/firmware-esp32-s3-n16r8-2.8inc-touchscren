@@ -116,10 +116,37 @@ esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
   write_flash 0x10000 build/xiaozhi.bin
 ```
 
+## Fase 2 (sudah dikerjakan)
+
+1. **Cuaca langsung dari Wi-Fi** — `main/chronchi/arunika_weather.cpp`
+   mengambil data Open-Meteo (tanpa API key) tiap 30 menit dan langsung
+   memperbarui layar cuaca + kartu cuaca di home. Data BLE yang lebih baru
+   dari 10 menit selalu diprioritaskan.
+2. **Alarm lokal di perangkat** — `main/chronchi/arunika_alarms.h` menyimpan
+   8 alarm di NVS. Alarm tetap berbunyi di mode jam walau ponsel tidak
+   terhubung, memakai nada alarm yang sudah ada.
+3. **Tool MCP baru** (aktif di mode asisten XiaoZhi):
+   - `self.alarm.set`, `self.alarm.list`, `self.alarm.delete`
+   - `self.weather.refresh`, `self.weather.set_city`
+   - `self.relay.set`, `self.relay.get`, `self.relay.toggle`
+4. **Relay/lampu eksternal** di pin ekspansi 2, 3, 14, atau 21 (aman, tidak
+   bentrok dengan LCD/touch/audio). Status terakhir disimpan di NVS.
+
+Contoh ucapan ke asisten:
+
+- "Pasang alarm jam 5 pagi setiap hari."
+- "Matikan semua alarm."
+- "Cuaca di Bandung sekarang bagaimana?"
+- "Nyalakan relay di pin 21."
+
+Catatan: alarm lokal berbunyi selama perangkat berada di **mode jam**.
+Kalau perangkat sedang di mode asisten saat alarm berbunyi, alarm akan
+berbunyi setelah kembali ke mode jam pada menit yang sama.
+
 ## Fase berikutnya (belum dikerjakan)
 
-- Alarm/timer lokal di perangkat tanpa aplikasi pendamping.
-- Cuaca langsung dari Wi-Fi (Open-Meteo/BMKG) sebagai fallback BLE.
+- Alarm berbunyi juga di mode asisten (butuh integrasi audio service).
 - Penggabungan penuh UI jam + asisten suara (sekarang harus ganti mode).
 - Rebrand Nova Mini OS dan layar QR/aplikasi pendamping.
-- Tool MCP tambahan untuk kontrol rumah (relay/GPIO) di mode asisten.
+- Pemutaran musik lokal dari microSD di mode jam (sekarang kontrol musik
+  memakai aplikasi pendamping lewat BLE).
