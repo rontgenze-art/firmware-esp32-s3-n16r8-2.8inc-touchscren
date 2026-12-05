@@ -79,7 +79,7 @@ void ChronchiDisplay::createQrScreen() {
     qr_header_card_ = create_card(qr_screen_, 220, 24, 12);
     lv_obj_align(qr_header_card_, LV_ALIGN_TOP_MID, 0, 36);
     qr_header_label_ = lv_label_create(qr_header_card_);
-    lv_label_set_text(qr_header_label_, LV_SYMBOL_BLUETOOTH " Scan QR Chronos");
+    lv_label_set_text(qr_header_label_, LV_SYMBOL_BLUETOOTH " Scan QR " ARUNIKA_NAME_SHORT);
     lv_obj_set_style_text_font(qr_header_label_, &lv_font_montserrat_14, 0);
     lv_obj_center(qr_header_label_);
 
@@ -711,7 +711,7 @@ void ChronchiDisplay::createStatusScreen() {
     lv_obj_align(status_signal_label_, LV_ALIGN_TOP_LEFT, 12, 28);
 
     status_net_hint_label_ = lv_label_create(status_net_card_);
-    lv_label_set_text(status_net_hint_label_, "⚡ Koneksi: BLE Chronos");
+    lv_label_set_text(status_net_hint_label_, "⚡ Koneksi: BLE " ARUNIKA_NAME_SHORT);
     lv_obj_set_style_text_font(status_net_hint_label_, &lv_font_montserrat_14, 0);
     lv_obj_align(status_net_hint_label_, LV_ALIGN_TOP_LEFT, 12, 48);
 
@@ -753,7 +753,7 @@ void ChronchiDisplay::createStatusScreen() {
     lv_obj_set_style_border_width(status_bt_card_, 0, 0);
     lv_obj_align(status_bt_card_, LV_ALIGN_TOP_MID, 0, 242);
     status_bt_label_ = lv_label_create(status_bt_card_);
-    lv_label_set_text(status_bt_label_, last_bt_connected_ ? "⚡ BLE Chronos Terhubung" : "🔗 Pindai QR BLE");
+    lv_label_set_text(status_bt_label_, last_bt_connected_ ? "⚡ BLE " ARUNIKA_NAME_SHORT " Terhubung" : "🔗 Pindai QR BLE");
     lv_obj_set_style_text_font(status_bt_label_, &lv_font_montserrat_14, 0);
     lv_obj_center(status_bt_label_);
     lv_obj_add_event_cb(status_bt_card_, [](lv_event_t* e) {

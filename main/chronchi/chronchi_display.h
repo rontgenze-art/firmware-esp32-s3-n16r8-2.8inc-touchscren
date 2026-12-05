@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <lvgl.h>
+#include "arunika_brand.h"
 
 // Forward declarations from chronchi_ble.h
 struct ChronchiNotification;
@@ -231,9 +232,9 @@ private:
     lv_obj_t* qr_mac_label_ = nullptr;
     lv_obj_t* qr_clock_btn_ = nullptr;
 
-    std::string ble_device_name_ = "Chronchi";
+    std::string ble_device_name_ = ARUNIKA_NAME;
     std::string ble_mac_address_ = "00:00:00:00:00:00";
-    std::string qr_data_ = "https://chronos.ke/";
+    std::string qr_data_ = ARUNIKA_QR_URL;
 
     bool last_bt_connected_ = false;
     uint8_t last_batt_level_ = 100;

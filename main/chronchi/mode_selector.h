@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "settings.h"
+#include "arunika_brand.h"
 
 enum class DeviceMode {
     XIAOZHI = 0,
@@ -70,7 +71,7 @@ public:
         
         // Title (responsive spacing for 240x240 and 240x280)
         lv_obj_t* title = lv_label_create(data->overlay);
-        lv_label_set_text(title, "SELECT OPERATING MODE");
+        lv_label_set_text(title, "PILIH MODE PERANGKAT");
         lv_obj_set_style_text_color(title, lv_color_hex(0xF8FAFC), 0);
         lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
         lv_obj_align(title, LV_ALIGN_TOP_MID, 0, (height >= 280) ? 24 : 16);
@@ -89,7 +90,7 @@ public:
         lv_obj_clear_flag(data->xz_box, LV_OBJ_FLAG_SCROLLABLE);
         
         data->xz_label = lv_label_create(data->xz_box);
-        lv_label_set_text(data->xz_label, LV_SYMBOL_WIFI "  XIAOZHI [AI Voice]");
+        lv_label_set_text(data->xz_label, LV_SYMBOL_WIFI "  XIAOZHI [Asisten AI]");
         lv_obj_set_style_text_font(data->xz_label, &lv_font_montserrat_14, 0);
         lv_obj_center(data->xz_label);
         
@@ -102,13 +103,13 @@ public:
         lv_obj_clear_flag(data->ch_box, LV_OBJ_FLAG_SCROLLABLE);
         
         data->ch_label = lv_label_create(data->ch_box);
-        lv_label_set_text(data->ch_label, LV_SYMBOL_BLUETOOTH "  CHRONCHI [Watch]");
+        lv_label_set_text(data->ch_label, LV_SYMBOL_BLUETOOTH "  " ARUNIKA_NAME_SHORT " [Jam Pintar]");
         lv_obj_set_style_text_font(data->ch_label, &lv_font_montserrat_14, 0);
         lv_obj_center(data->ch_label);
         
         // Instruction at bottom
         data->instr = lv_label_create(data->overlay);
-        lv_label_set_text(data->instr, "Short: Switch | Hold: Confirm");
+        lv_label_set_text(data->instr, "Klik: Ganti | Tahan: Pilih");
         lv_obj_set_style_text_color(data->instr, lv_color_hex(0x94A3B8), 0);
         lv_obj_set_style_text_font(data->instr, &lv_font_montserrat_14, 0);
         lv_obj_set_style_text_align(data->instr, LV_TEXT_ALIGN_CENTER, 0);

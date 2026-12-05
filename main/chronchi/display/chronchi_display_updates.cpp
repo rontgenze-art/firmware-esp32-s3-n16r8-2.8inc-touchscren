@@ -43,7 +43,7 @@ void ChronchiDisplay::showNavigation(const ChronchiNavigation& nav) {
             showHome();
         }
         if (home_status_label_ && lv_obj_is_valid(home_status_label_)) {
-            lv_label_set_text(home_status_label_, "⚡ Chronos Smartwatch");
+            lv_label_set_text(home_status_label_, "⚡ " ARUNIKA_NAME);
         }
         lv_unlock();
         return;
@@ -539,7 +539,7 @@ void ChronchiDisplay::showPhoneStatus(const ChronchiPhoneStatus& status) {
     if (status_signal_label_) lv_label_set_text(status_signal_label_, buf);
 
     if (status_net_hint_label_) {
-        lv_label_set_text(status_net_hint_label_, last_bt_connected_ ? (is_landscape ? "BLE: Aktif" : "⚡ Koneksi: BLE Chronos") :
+        lv_label_set_text(status_net_hint_label_, last_bt_connected_ ? (is_landscape ? "BLE: Aktif" : "⚡ Koneksi: BLE " ARUNIKA_NAME_SHORT) :
                                                                        (is_landscape ? "BLE: Menunggu..." : "⚡ Menunggu Ponsel..."));
     }
 
@@ -569,7 +569,7 @@ void ChronchiDisplay::showMusic(const ChronchiMusic& music) {
         lv_label_set_text(music_artist_label_, buf);
     }
     if (music_recom_label_) {
-        std::string appName = music.app.empty() ? "Chronos Audio" : music.app;
+        std::string appName = music.app.empty() ? std::string(ARUNIKA_NAME) + " Audio" : music.app;
         char buf[160];
         snprintf(buf, sizeof(buf), "✨ Direkomendasikan untuk mu • %s        ", appName.c_str());
         lv_label_set_text(music_recom_label_, buf);

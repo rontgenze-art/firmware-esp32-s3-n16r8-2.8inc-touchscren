@@ -1143,7 +1143,7 @@ void ChronchiDisplay::ShowRecentAppsModal() {
     const AppCardItem items[] = {
         {"Nova Mini OS", "Beranda & Dashboard HP", MATERIAL_SYMBOLS_HOME, lv_color_hex(0x06B6D4), 2},
         {"Xiaozhi AI", "Asisten Suara & Musik LLM", MATERIAL_SYMBOLS_ROBOT_2, lv_color_hex(0x22C55E), 0},
-        {"Chronchi Watch", "Smartwatch & Jam [Aktif]", MATERIAL_SYMBOLS_WATCH, lv_color_hex(0xF59E0B), 1}
+        {ARUNIKA_NAME_SHORT " Watch", "Smartwatch & Jam [Aktif]", MATERIAL_SYMBOLS_WATCH, lv_color_hex(0xF59E0B), 1}
     };
 
     const int total_items = sizeof(items) / sizeof(items[0]);

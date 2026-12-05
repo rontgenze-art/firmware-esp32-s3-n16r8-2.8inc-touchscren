@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "chronchi/chronchi_display.h"
 #include "chronchi/chronchi_alert.h"
+#include "chronchi/arunika_brand.h"
 #include "nova_display.h"
 #include <esp_lvgl_port.h>
 #if CONFIG_BT_ENABLED
@@ -1510,7 +1511,7 @@ private:
         if (chronchi_ble_ != nullptr) return;
         ESP_LOGI(TAG, "Initializing Chronchi Bluetooth BLE (Chronos Companion)...");
         chronchi_ble_ = new ChronchiBle();
-        chronchi_ble_->begin("Chronchi");
+        chronchi_ble_->begin(ARUNIKA_BLE_NAME);
 
         if (!ble_task_handle_) {
             xTaskCreatePinnedToCore([](void* arg) {
@@ -1881,7 +1882,7 @@ private:
         cb.get_ble_status = [this](bool& connected, std::string& name, std::string& mac) {
 #if CONFIG_BT_ENABLED
             connected = (chronchi_ble_ != nullptr) && chronchi_ble_->isConnected();
-            name = "Chronchi";
+            name = ARUNIKA_BLE_NAME;
             uint8_t mac_bytes[6] = {0};
             esp_read_mac(mac_bytes, ESP_MAC_BT);
             char mac_str[24];
@@ -2079,7 +2080,7 @@ private:
         char mac_str[24];
         snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X",
                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-        chronchi_display_->setBleInfo("Chronchi", mac_str, "https://chronos.ke/");
+        chronchi_display_->setBleInfo(ARUNIKA_NAME, mac_str, ARUNIKA_QR_URL);
 
 #if CONFIG_BT_ENABLED
         chronchi_display_->setMusicControlCallback([this](int cmd) {
@@ -2190,7 +2191,7 @@ private:
 
     virtual void SwitchToMode(int target_mode) override {
         boot_mode_ = target_mode;
-        const char* name = (target_mode == 1) ? "Chronchi" : (target_mode == 2) ? "Nova OS" : "XiaoZhi";
+        const char* name = (target_mode == 1) ? ARUNIKA_NAME : (target_mode == 2) ? "Nova OS" : "XiaoZhi";
         ESP_LOGI(TAG, "Switching mode to %s (mode=%d)...", name, target_mode);
         Settings settings("chronchi", true);
         settings.SetInt("mode", target_mode);
@@ -2742,13 +2743,14 @@ private:
 
 public:
     LCDWikiES3C28P_Board() : boot_button_(BOOT_BUTTON_GPIO) {
-        // Ensure default boot mode is XiaoZhi AI Assistant (Mode 0) & Theme 1
+        // Default boot mode: UI jam Arunika (Mode 1). Flag v1 memaksa
+        // perangkat lama ikut pindah sekali, setelah itu pilihan user dihormati.
         Settings chronchi_settings("chronchi", true);
-        if (chronchi_settings.GetInt("boot_to_xz", 0) == 0) {
-            chronchi_settings.SetInt("mode", 0);
-            chronchi_settings.SetInt("boot_to_xz", 1);
+        if (chronchi_settings.GetInt("def_arunika_v1", 0) == 0) {
+            chronchi_settings.SetInt("mode", 1);
+            chronchi_settings.SetInt("def_arunika_v1", 1);
         }
-        boot_mode_ = chronchi_settings.GetInt("mode", 0);
+        boot_mode_ = chronchi_settings.GetInt("mode", 1);
         Settings disp_settings("display", true);
         if (disp_settings.GetInt("def_th2_v5", 0) == 0) {
             disp_settings.SetInt("ui_theme", 2);

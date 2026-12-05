@@ -1,0 +1,125 @@
+# Arunika AI — firmware kustom untuk LCDWiki ES3C28P (ESP32-S3 N16R8, 2.8" touch)
+
+Dokumen ini merangkum perubahan fase 1 dan cara build/flash.
+
+## Perangkat target
+
+- Board: **LCDWiki ES3C28P** — ESP32-S3-WROOM-1 **N16R8** (16 MB flash, 8 MB PSRAM)
+- Layar: IPS 2.8" **240x320**, ILI9341, SPI
+- Touch: **FT6336G** kapasitif (I2C 0x38)
+- Audio: ES8311 + FM8002E, mic MEMS
+- Slot microSD, LED WS2812 (GPIO42), baterai 3.7 V + ADC GPIO9
+- Board dir: `main/boards/lcdwiki-es3c28p/`
+- Variant build: `lcdwiki-es3c28p`
+
+> Catatan: `apply_board_config.py` di root masih menunjuk board kamera
+> `ESP32S3_CAM_ST7789` (240x240, bukan perangkat 2.8" ini). Abaikan file itu;
+> build dengan `scripts/build.py` seperti di bawah.
+
+## Perubahan fase 1
+
+1. **Identitas baru "Arunika AI"** lewat `main/chronchi/arunika_brand.h`.
+   Nama ini dipakai di UI jam, layar pairing BLE, dan nama iklan Bluetooth.
+2. **UI jam jadi mode default** (mode 1), bukan lagi asisten XiaoZhi.
+   Perangkat lama ikut dipindah sekali lewat flag NVS `def_arunika_v1`.
+3. **Bahasa UI Indonesia** untuk label mode selector dan beberapa teks status.
+4. QR pairing tetap memakai `https://chronos.ke/` agar aplikasi pendamping
+   (Chronos/Chronchi companion) masih bisa dipakai. Ganti di
+   `arunika_brand.h` bila punya aplikasi sendiri.
+
+## Cara pakai di perangkat
+
+Mode jam (default):
+
+| Aksi | Fungsi |
+|---|---|
+| 1x tap/klik BOOT | Ganti layar (jam, notifikasi, cuaca, musik, status, QR) |
+| 2x tap layar | Ganti tab layar |
+| Geser kiri/kanan | Pindah tab layar |
+| 4x tap tengah | Masuk **Nova Mini OS** |
+| 3x klik BOOT | Masuk **asisten suara XiaoZhi** |
+| Tahan BOOT | Kembali ke Nova Mini OS |
+
+Di mode Nova OS:
+
+| Aksi | Fungsi |
+|---|---|
+| 2x klik BOOT | Buka asisten suara XiaoZhi |
+| 3x klik BOOT | Buka UI jam Arunika |
+| Tahan BOOT | Mode konfigurasi Wi-Fi |
+
+**Penting:** mode jam/`Chronchi` tidak menjalankan asisten suara. Untuk bicara
+dengan AI, pindah dulu ke mode XiaoZhi (3x klik BOOT dari UI jam). Data
+notifikasi, cuaca, dan musik di UI jam dikirim oleh aplikasi pendamping lewat
+BLE.
+
+## Build di Ubuntu Jammy
+
+Prasyarat:
+
+```bash
+sudo apt update
+sudo apt install -y git wget flex bison gperf python3 python3-pip \
+  python3-venv cmake ninja-build ccache libffi-dev libssl-dev \
+  dfu-util libusb-1.0-0
+```
+
+Pasang ESP-IDF **release/v6.1** (wajib 6.0.1+):
+
+```bash
+cd ~
+git clone -b release/v6.1 --recursive https://github.com/espressif/esp-idf.git
+cd esp-idf
+./install.sh esp32s3
+. ./export.sh
+```
+
+Build firmware:
+
+```bash
+cd ~/xiaozhi-s3-28
+idf.py --version                     # pastikan v6.x
+python3 scripts/build.py lcdwiki-es3c28p --name lcdwiki-es3c28p
+```
+
+Jika RAM mesin kecil (Switch), batasi paralel job:
+
+```bash
+CMAKE_BUILD_PARALLEL_LEVEL=2 python3 scripts/build.py lcdwiki-es3c28p --name lcdwiki-es3c28p
+```
+
+Hasil ada di `build/`. Untuk membuat satu file siap-flash:
+
+```bash
+idf.py merge-bin        # menghasilkan build/merged-binary.bin
+```
+
+## Flash
+
+Lewat USB:
+
+```bash
+idf.py -p /dev/ttyUSB0 flash monitor
+```
+
+Atau dari HP/Termux dengan USB-OTG (file merged):
+
+```bash
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
+  write_flash 0x0 build/merged-binary.bin
+```
+
+Jika hanya ingin menimpa aplikasi (tanpa bootloader/partisi):
+
+```bash
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
+  write_flash 0x10000 build/xiaozhi.bin
+```
+
+## Fase berikutnya (belum dikerjakan)
+
+- Alarm/timer lokal di perangkat tanpa aplikasi pendamping.
+- Cuaca langsung dari Wi-Fi (Open-Meteo/BMKG) sebagai fallback BLE.
+- Penggabungan penuh UI jam + asisten suara (sekarang harus ganti mode).
+- Rebrand Nova Mini OS dan layar QR/aplikasi pendamping.
+- Tool MCP tambahan untuk kontrol rumah (relay/GPIO) di mode asisten.
