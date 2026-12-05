@@ -109,12 +109,14 @@ esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
   write_flash 0x0 build/merged-binary.bin
 ```
 
-Jika hanya ingin menimpa aplikasi (tanpa bootloader/partisi):
+Jika hanya ingin menimpa aplikasi (bootloader, partisi, dan data NVS tetap):
 
 ```bash
 esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
-  write_flash 0x10000 build/xiaozhi.bin
+  write_flash 0x20000 build/xiaozhi.bin
 ```
+
+Catatan: tabel partisi 16 MB menempatkan aplikasi di `0x20000`, bukan `0x10000`.
 
 ## Fase 2 (sudah dikerjakan)
 
@@ -160,6 +162,22 @@ Contoh ucapan:
 - "Besarkan volume."
 - "Pindah ke mode jam."
 - "Restart perangkatnya."
+
+## Flash dari file .bin di Download
+
+Firmware hasil CI disalin ke `Download/arunika-lcdwiki-es3c28p.bin`. Flash penuh
+di alamat `0x0`:
+
+```bash
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
+  write_flash 0x0 /storage/emulated/0/Download/arunika-lcdwiki-es3c28p.bin
+```
+
+Jika esptool menolak header image (`invalid header`), perbarui dulu:
+
+```bash
+pip install -U esptool
+```
 
 ## Fase berikutnya (belum dikerjakan)
 
