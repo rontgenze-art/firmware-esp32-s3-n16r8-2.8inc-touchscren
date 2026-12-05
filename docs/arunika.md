@@ -192,10 +192,21 @@ Contoh ucapan:
 - "Wi-Fi terhubung ke apa? Sinyalnya berapa?"
 - "Ada notifikasi apa saja?"
 
+## Perbaikan audio & BLE (desember 2026)
+
+- **Pemutar audio mandiri** `main/chronchi/arunika_audio.{h,cpp}`: decoder MP3/WAV
+  langsung ke `AudioCodec` board, tidak bergantung `AudioService` XiaoZhi.
+  Dipakai untuk berkas microSD (`.mp3`, `.wav`) dan stream radio internet.
+- **Radio Nova** memakai URL stream MP3 langsung (Prambors, I-Radio, Hard Rock,
+  Suara Giri, Radio Dangdut, Elshinta, Radio Sholawat), bukan YouTube lagi.
+- **BLE Chronos**: mendukung ATT Prepared Write untuk paket panjang, validasi
+  header paket (`data[3] == 0xFE/0xFF`), notifikasi 0x72 hanya state `0x02`
+  (sesuai firmware Chronos resmi), dan loop BLE dipindah ke task khusus agar
+  tidak tertahan render LVGL.
+
 ## Fase berikutnya (belum dikerjakan)
 
 - Alarm berbunyi juga di mode asisten (butuh integrasi audio service).
 - Penggabungan penuh UI jam + asisten suara (sekarang harus ganti mode).
 - Rebrand Nova Mini OS dan layar QR/aplikasi pendamping.
-- Pemutaran musik lokal dari microSD di mode jam (sekarang kontrol musik
-  memakai aplikasi pendamping lewat BLE).
+- Ikon/visualisasi musik di layar jam saat radio menyala.
