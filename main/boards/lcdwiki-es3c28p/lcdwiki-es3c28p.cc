@@ -12,6 +12,7 @@
 #include "chronchi/chronchi_alert.h"
 #include "chronchi/arunika_brand.h"
 #include "chronchi/arunika_alarms.h"
+#include "chronchi/arunika_timer.h"
 #include "chronchi/arunika_weather.h"
 #include "nova_display.h"
 #include <esp_lvgl_port.h>
@@ -19,6 +20,7 @@
 #include "chronchi/chronchi_ble.h"
 #endif
 #include <esp_mac.h>
+#include <esp_system.h>
 #include <esp_sntp.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
@@ -2993,6 +2995,149 @@ private:
                 snprintf(buf, sizeof(buf), "Relay GPIO %d %s", pin, on ? "dinyalakan" : "dimatikan");
                 return std::string(buf);
             });
+        // ---------- Timer hitung mundur ----------
+        mcp_server.AddTool("self.timer.set",
+            "Mulai timer hitung mundur di perangkat. Saat waktu habis, perangkat menampilkan peringatan dan membunyikan alarm.\n"
+            "Args: minutes (0-1440) dan seconds (0-59); total harus lebih dari 0 dan maksimal 24 jam.",
+            PropertyList({
+                Property("minutes", kPropertyTypeInteger, 0, 0, 1440),
+                Property("seconds", kPropertyTypeInteger, 0, 0, 59)
+            }),
+            [](const PropertyList& properties) -> ReturnValue {
+                int minutes = properties["minutes"].value<int>();
+                int seconds = properties["seconds"].value<int>();
+                int total = minutes * 60 + seconds;
+                if (total <= 0) {
+                    return std::string("Durasi timer harus lebih dari 0 detik.");
+                }
+                if (!ArunikaTimer::Get().Start(total)) {
+                    return std::string("Gagal memulai timer.");
+                }
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Timer %d menit %d detik dimulai.", minutes, seconds);
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.timer.get",
+            "Cek sisa waktu timer hitung mundur yang sedang berjalan.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                cJSON* root = cJSON_CreateObject();
+                int total = ArunikaTimer::Get().TotalSeconds();
+                int remaining = ArunikaTimer::Get().RemainingSeconds();
+                cJSON_AddBoolToObject(root, "active", remaining > 0);
+                cJSON_AddNumberToObject(root, "total_seconds", total);
+                cJSON_AddNumberToObject(root, "remaining_seconds", remaining);
+                cJSON_AddNumberToObject(root, "remaining_minutes", (remaining + 59) / 60);
+                char* json_str = cJSON_PrintUnformatted(root);
+                std::string result(json_str ? json_str : "{}");
+                if (json_str) free(json_str);
+                cJSON_Delete(root);
+                return result;
+            });
+
+        mcp_server.AddTool("self.timer.cancel",
+            "Batalkan timer hitung mundur yang sedang berjalan.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                if (!ArunikaTimer::Get().IsActive()) {
+                    return std::string("Tidak ada timer yang sedang berjalan.");
+                }
+                ArunikaTimer::Get().Cancel();
+                return std::string("Timer dibatalkan.");
+            });
+
+        // ---------- Zona waktu, volume, mode, dan restart ----------
+        mcp_server.AddTool("self.system.set_timezone",
+            "Atur zona waktu perangkat lalu sinkronkan ulang jam lewat NTP.\n"
+            "Args: zone: 'wib' (UTC+7), 'wita' (UTC+8), 'wit' (UTC+9), atau 'gmt' (UTC+0).",
+            PropertyList({Property("zone", kPropertyTypeString)}),
+            [](const PropertyList& properties) -> ReturnValue {
+                std::string zone = properties["zone"].value<std::string>();
+                int tz_idx = 0;
+                const char* tz_str = "WIB-7";
+                if (zone == "wita" || zone == "WITA") {
+                    tz_idx = 1;
+                    tz_str = "WITA-8";
+                } else if (zone == "wit" || zone == "WIT") {
+                    tz_idx = 2;
+                    tz_str = "WIT-9";
+                } else if (zone == "gmt" || zone == "GMT" || zone == "utc" || zone == "UTC") {
+                    tz_idx = 3;
+                    tz_str = "GMT0";
+                } else if (zone != "wib" && zone != "WIB") {
+                    return std::string("Zona tidak dikenal. Gunakan wib, wita, wit, atau gmt.");
+                }
+                Settings s("system", true);
+                s.SetInt("tz_idx", tz_idx);
+                setenv("TZ", tz_str, 1);
+                tzset();
+                if (esp_sntp_enabled()) {
+                    esp_sntp_stop();
+                }
+                esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+                sntp_set_sync_mode(SNTP_SYNC_MODE_IMMED);
+                esp_sntp_setservername(0, "id.pool.ntp.org");
+                esp_sntp_setservername(1, "time.google.com");
+                esp_sntp_setservername(2, "time.cloudflare.com");
+                esp_sntp_init();
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Zona waktu diatur ke %s (%s) dan jam disinkronkan ulang.", zone.c_str(), tz_str);
+                return std::string(buf);
+            });
+
+        mcp_server.AddTool("self.audio_speaker.volume_up",
+            "Naikkan volume speaker perangkat sebesar 10%.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto codec = Board::GetInstance().GetAudioCodec();
+                if (!codec) {
+                    return std::string("Audio codec tidak tersedia.");
+                }
+                int vol = codec->output_volume() + 10;
+                if (vol > 100) vol = 100;
+                codec->SetOutputVolume(vol);
+                return std::string("Volume: ") + std::to_string(vol) + "%";
+            });
+
+        mcp_server.AddTool("self.audio_speaker.volume_down",
+            "Turunkan volume speaker perangkat sebesar 10%.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                auto codec = Board::GetInstance().GetAudioCodec();
+                if (!codec) {
+                    return std::string("Audio codec tidak tersedia.");
+                }
+                int vol = codec->output_volume() - 10;
+                if (vol < 0) vol = 0;
+                codec->SetOutputVolume(vol);
+                return std::string("Volume: ") + std::to_string(vol) + "%";
+            });
+
+        mcp_server.AddTool("self.mode.switch",
+            "Pindahkan perangkat ke mode tampilan jam Arunika atau mode asisten suara XiaoZhi. Perangkat akan restart.\n"
+            "Args: mode: 'watch' (UI jam) atau 'assistant' (asisten suara).",
+            PropertyList({Property("mode", kPropertyTypeString)}),
+            [this](const PropertyList& properties) -> ReturnValue {
+                std::string mode = properties["mode"].value<std::string>();
+                if (mode == "watch" || mode == "jam") {
+                    SwitchToMode(1);
+                    return std::string("Beralih ke mode jam Arunika, perangkat restart...");
+                }
+                if (mode == "assistant" || mode == "asisten") {
+                    SwitchToMode(0);
+                    return std::string("Beralih ke mode asisten XiaoZhi, perangkat restart...");
+                }
+                return std::string("Mode tidak dikenal. Gunakan 'watch' atau 'assistant'.");
+            });
+
+        mcp_server.AddTool("self.system.restart",
+            "Restart perangkat. Panggil hanya setelah pengguna mengonfirmasi.",
+            PropertyList(),
+            [](const PropertyList& properties) -> ReturnValue {
+                esp_restart();
+                return std::string("Restarting...");
+            });
     }
 
 public:
@@ -3064,6 +3209,19 @@ public:
 
         InitializeTemperatureSensor();
         InitializeButtons();
+
+        // Timer hitung-mundur: tampilkan peringatan + bunyikan alarm.
+        ArunikaTimer::Get().SetCallback([this]() {
+            if (chronchi_display_) {
+                chronchi_display_->showReminderAlert("TIMER SELESAI", "Waktu hitung mundur telah habis.");
+            }
+            auto display = GetDisplay();
+            if (display) {
+                display->ShowNotification("Timer selesai!", 5000);
+            }
+            ChronchiAlert::GetInstance().StartFindDeviceAlarm();
+        });
+
         InitializeTools();
         GetBacklight()->RestoreBrightness();
     }

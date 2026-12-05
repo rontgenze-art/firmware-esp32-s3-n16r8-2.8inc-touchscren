@@ -143,6 +143,24 @@ Catatan: alarm lokal berbunyi selama perangkat berada di **mode jam**.
 Kalau perangkat sedang di mode asisten saat alarm berbunyi, alarm akan
 berbunyi setelah kembali ke mode jam pada menit yang sama.
 
+## Fase 3 (sudah dikerjakan)
+
+1. **Timer hitung mundur** — `main/chronchi/arunika_timer.h` memakai `esp_timer`
+   satu-slot; saat habis menampilkan peringatan di layar dan membunyikan alarm.
+2. **Tool MCP tambahan**: `self.timer.set`, `self.timer.get`, `self.timer.cancel`,
+   `self.system.set_timezone`, `self.audio_speaker.volume_up/volume_down`,
+   `self.mode.switch`, `self.system.restart`.
+
+Contoh ucapan:
+
+- "Set timer 10 menit."
+- "Sisa timer berapa?"
+- "Batalkan timer."
+- "Ubah zona waktu ke WITA."
+- "Besarkan volume."
+- "Pindah ke mode jam."
+- "Restart perangkatnya."
+
 ## Fase berikutnya (belum dikerjakan)
 
 - Alarm berbunyi juga di mode asisten (butuh integrasi audio service).
