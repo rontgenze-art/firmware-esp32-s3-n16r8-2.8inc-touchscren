@@ -1,0 +1,66 @@
+name: Build Arunika (LCDWiki ES3C28P)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arunika
+    paths:
+      - "main/**"
+      - "partitions/**"
+      - "sdkconfig*"
+      - "scripts/build.py"
+      - ".github/workflows/build-arunika.yml"
+
+permissions:
+  contents: read
+
+env:
+  IDF_VERSION: release/v6.1
+  IDF_PATH: ${{ github.workspace }}/esp-idf
+
+jobs:
+  build:
+    name: Build lcdwiki-es3c28p
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        shell: bash
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            "$AGENT_TOOLSDIRECTORY" /usr/local/graalvm /usr/local/.ghcup \
+            /usr/lib/jvm /opt/az /usr/local/go /usr/share/swift
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install ESP-IDF (esp32s3 only)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$IDF_VERSION" \
+            --recursive --shallow-submodules \
+            https://github.com/espressif/esp-idf.git "$IDF_PATH"
+          "$IDF_PATH/install.sh" esp32s3
+          df -h /
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          python scripts/build.py lcdwiki-es3c28p --name lcdwiki-es3c28p
+
+      - name: Show binary size
+        shell: bash
+        run: ls -lh build/merged-binary.bin
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: arunika-lcdwiki-es3c28p
+          path: build/merged-binary.bin
+          if-no-files-found: error
