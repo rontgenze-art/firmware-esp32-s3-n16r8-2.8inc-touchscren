@@ -2004,6 +2004,9 @@ private:
         StartNetwork();
         InitializeBle();
 
+        // Mount microSD juga di mode jam agar pemutar MP3/WAV siap dipakai.
+        sd_card_manager_.Mount();
+
         // Cuaca langsung dari Wi-Fi sebagai cadangan data BLE.
         if (arunika_weather_ == nullptr) {
             arunika_weather_ = new ArunikaWeather();
