@@ -3373,12 +3373,10 @@ public:
 
         // Timer hitung-mundur: tampilkan peringatan + bunyikan alarm.
         ArunikaTimer::Get().SetCallback([this]() {
+            // Di mode jam, tampilkan layar peringatan penuh. Di mode asisten,
+            // cukup bunyikan alarm agar tidak bentrok dengan UI LVGL lain.
             if (chronchi_display_) {
                 chronchi_display_->showReminderAlert("TIMER SELESAI", "Waktu hitung mundur telah habis.");
-            }
-            auto display = GetDisplay();
-            if (display) {
-                display->ShowNotification("Timer selesai!", 5000);
             }
             ChronchiAlert::GetInstance().StartFindDeviceAlarm();
         });
